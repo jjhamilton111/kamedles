@@ -2,7 +2,7 @@
 window.DLE = window.DLE || {};
 window.DLE.series = window.DLE.series || {};
 window.DLE.groups = [
-  { label: "Anime", ids: ["onepiece", "naruto", "aot", "jjk", "mha", "hxh", "dragonball", "blackclover", "csm", "frieren"] },
+  { label: "Anime", ids: ["onepiece", "naruto", "aot", "jjk", "mha", "hxh", "dragonball", "blackclover", "csm", "frieren", "isekai"] },
   { label: "Cartoons & live-action", ids: ["avatar", "korra", "spongebob", "powerrangers", "teennick", "got"] }
 ];
 window.DLE.order = window.DLE.groups.flatMap(g => g.ids);
@@ -13,6 +13,7 @@ window.DLE.meta = {
   aot:          { accent: "#a4bd5f" },
   hxh:          { accent: "#5ad48c" },
   frieren:      { accent: "#7fe0d0" },
+  isekai:       { accent: "#e45cff" },
   mha:          { accent: "#4f8dff" },
   jjk:          { accent: "#8f84ff" },
   blackclover:  { accent: "#c78bff" },

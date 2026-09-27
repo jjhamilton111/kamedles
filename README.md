@@ -2,7 +2,7 @@
 
 Daily guessing games for the group, in five tabs:
 
-- **Characters** — mangadle-style character guessing (Classic, Quote, Emoji, Portrait) across 10 anime plus Avatar, Korra, SpongeBob, Power Rangers, Game of Thrones and a combined TeenNick pool (iCarly, Victorious, Drake & Josh, Zoey 101, Big Time Rush), with hand-picked casts. Portrait zooms way in on a random spot of a full-body picture and pulls back on every miss.
+- **Characters** — mangadle-style character guessing (Classic, Quote, Emoji, Portrait) across 10 anime, a combined Isekai pool (the main characters of Overlord, Slime, SAO, The Eminence in Shadow, Mushoku Tensei and Re:Zero), Avatar, Korra, SpongeBob, Power Rangers, Game of Thrones and a combined TeenNick pool (iCarly, Victorious, Drake & Josh, Zoey 101, Big Time Rush), with hand-picked casts. Portrait zooms way in on a random spot of a full-body picture and pulls back on every miss.
 - **Episodes** — name the episode from a zoomed-in still that zooms out on every miss (Avatar, Korra, AoT, JJK, HxH). You pick the season, book or arc, then the episode.
 - **Openings** — name the show from its opening theme, Heardle-style: the most popular anime on AniList plus everything one of you rated there, and the western shows' theme songs. Only real numbered openings (checked against Anime News Network) and only the original recordings.
 - **Songs** — Heardle-style: name the song from a 1-second clip that grows to 16 seconds. The pool is every song that shows up in at least two people's exported playlists.
