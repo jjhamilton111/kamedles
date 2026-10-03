@@ -5,7 +5,7 @@ window.DLE.series["isekai"] = {
   "title": "Isekai",
   "short": "Isekai",
   "tagline": "Overlord · Slime · SAO · Eminence in Shadow · Mushoku Tensei · Re:Zero",
-  "cutoff": "One mixed pool of the main characters of six isekai anime, TV series only (no films, OVAs or spin-offs). Overlord: TV Seasons 1-4 (2015-2022); Slime: TV Seasons 1-4 (Season 4 cours 1-2 ended 2026-09-25), episodes 1-96 (2018-2026); no recaps (24.5, 36.5), digressions (24.9, 48.5, 65.5), OADs, films, Slime Diaries or Visions of Coleus; SAO: TV anime only: Sword Art Online (2012), Sword Art Online II (2014), Alicization (2018-19) and Alicization - War of Underworld (2019-20). No films (Ordinal Scale, Progressive), Extra Edition/OVAs, recap episodes (14.5, 18.5) or GGO Alternative.; Eminence in Shadow: TV Seasons 1-2 (2022-2023); Mushoku Tensei: TV Season 1 (2021, eps 1-23), Season 2 (2023-2024, eps 0-24) and Season 3 eps 1-13 (Jul-Sep 2026, through \"Diary\", aired 2026-09-20; still airing, ep 14 \"Resolve\" airs 2026-09-27 and is excluded). No OVAs (\"Eris the Goblin Slayer\"), cast specials or spin-offs.; Re:Zero: TV Seasons 1-3 plus Season 4 through episode 84 (2016-2026). Race = what they are at the latest point shown; Debut = year of first appearance.",
+  "cutoff": "Main characters of six isekai anime, TV series only.",
   "affiliationLabel": "Series",
   "powerLabel": "Race",
   "affiliations": ["Overlord", "Slime", "SAO", "Eminence in Shadow", "Mushoku Tensei", "Re:Zero"],

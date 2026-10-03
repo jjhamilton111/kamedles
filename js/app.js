@@ -425,9 +425,15 @@ function renderPrompt() {
     if (!ui.portraitImg) {
       // crossorigin (set before src) lets the camera read the pixels to find the character; a picture that
       // finishes loading after the player has moved on to another game is ignored
+      const broken = () => { ui.portraitFrame.classList.remove("loading"); ui.portraitFrame.classList.add("broken"); ui.portraitFrame.append(h("div", { class: "ep-broken" }, "Couldn't load this picture. Try Unlimited for another one.")); };
       const img = ui.portraitImg = h("img", { class: "portrait-img", alt: "Mystery character", crossorigin: "anonymous", referrerpolicy: "no-referrer", decoding: "async", draggable: "false",
-        onload: () => { if (ui.portraitImg !== img) return; ui.portraitCam = portraitCamera(img, game.focusSeed); ui.portraitFrame.classList.remove("loading"); showPortrait(false); },
-        onerror: () => { if (ui.portraitImg !== img) return; ui.portraitFrame.classList.add("broken"); ui.portraitFrame.append(h("div", { class: "ep-broken" }, "Couldn't load this picture. Try Unlimited for another one.")); },
+        onload: () => {
+          if (ui.portraitImg !== img) return;
+          // Fandom answers a missing file with a 404 carrying a 300x171 grey placeholder, which browsers still display
+          if (img.naturalWidth === 300 && img.naturalHeight === 171) return broken();
+          ui.portraitCam = portraitCamera(img, game.focusSeed); ui.portraitFrame.classList.remove("loading"); showPortrait(false);
+        },
+        onerror: () => { if (ui.portraitImg === img) broken(); },
         src: portraitOf(s, a) });
       ui.portraitNote = h("div", { class: "zoom-note" });
       ui.portraitFrame = h("div", { class: "portrait-frame loading" }, ui.portraitImg, ui.portraitNote);
