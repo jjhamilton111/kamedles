@@ -54,7 +54,8 @@ function h(tag, attrs, ...children) {
 const norm = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const initials = name => name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase();
 const IMG = window.DLE && window.DLE.img || {};
-function imgSrc(c) { const m = game && IMG[game.seriesId]; return (m && m[c.id]) || c.img || null; }
+// AniList's "medium" size (about 100px) is plenty for the 36-76px avatars
+function imgSrc(c) { const m = game && IMG[game.seriesId], src = (m && m[c.id]) || c.img || null; return src && src.replace("/anilistcdn/character/large/", "/anilistcdn/character/medium/"); }
 function avatar(c, extra = "") {
   const src = imgSrc(c), box = h("span", { class: `avatar${extra ? " " + extra : ""}` });
   if (src) {
@@ -94,10 +95,20 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? "" : (w.endsWith("s") ? "es" : "s
 /* ---------- storage ---------- */
 let S = loadState();
 function loadState() {
-  try { const s = JSON.parse(localStorage.getItem(APP.storeKey) || "{}"); return { games: s.games || {}, stats: s.stats || {}, prefs: s.prefs || {} }; }
+  try {
+    const s = JSON.parse(localStorage.getItem(APP.storeKey) || "{}"), games = s.games || {};
+    // Every daily of every tab is kept per day; drop ones older than two months so storage never fills up.
+    const today = dayIndex();
+    for (const k of Object.keys(games)) { const d = Number(k.slice(k.lastIndexOf(":") + 1)); if (Number.isFinite(d) && d < today - 60) delete games[k]; }
+    return { games, stats: s.stats || {}, prefs: s.prefs || {} };
+  }
   catch (e) { return { games: {}, stats: {}, prefs: {} }; }
 }
-function saveState() { try { localStorage.setItem(APP.storeKey, JSON.stringify(S)); } catch (e) { /* storage unavailable */ } }
+let saveWarned = false;
+function saveState() {
+  try { localStorage.setItem(APP.storeKey, JSON.stringify(S)); }
+  catch (e) { if (!saveWarned && typeof toast === "function") { saveWarned = true; try { toast("Couldn't save progress on this device (storage is full or blocked)"); } catch (_) {} } }
+}
 
 /* ---------- game model ---------- */
 let game = null;
@@ -219,7 +230,14 @@ const ARROW = { number: { up: "▲ older", down: "▼ younger" }, ordinal: { up:
 function setAccent(seriesId) {
   document.documentElement.style.setProperty("--accent", (seriesId && META[seriesId] && META[seriesId].accent) || DEFAULT_ACCENT);
 }
-function setHash(hash) { try { history.replaceState(null, "", hash ? `#${hash}` : location.pathname + location.search); } catch (e) { /* ignore */ } }
+// Moving to another screen adds a history entry, so the phone's back button steps back through the site
+// instead of leaving it; re-rendering the same screen (daily/unlimited, a new day) just replaces it.
+let routedHref = null;
+function setHash(hash) {
+  const same = hash ? location.hash === `#${hash}` : !location.hash;
+  try { history[same ? "replaceState" : "pushState"](null, "", hash ? `#${hash}` : location.pathname + location.search); } catch (e) { /* ignore */ }
+  routedHref = location.href;
+}
 
 /* ---------- top bar ---------- */
 const TABS = [{ id: "characters", label: "Characters", home: () => renderHome(), help: () => openHelp() }];
@@ -261,7 +279,7 @@ function renderHome() {
 }
 function seriesCard(id, day) {
   const s = D.series[id], accent = (META[id] && META[id].accent) || DEFAULT_ACCENT;
-  return h("button", { class: "scard", style: { "--accent": accent }, onclick: () => openSeries(id) },
+  return h("button", { class: "scard", style: { "--accent": accent }, onclick: () => openSeries(id, { unlimited: false }) },
     h("div", null,
       h("div", { class: "scard-big" }, s.short),
       (s.tagline || s.short !== s.title) && h("div", { class: "scard-title" }, s.tagline || s.title),
@@ -282,12 +300,20 @@ function openSeries(id, opts = {}) {
   if (opts.mode) view.mode = opts.mode;
   else if (id !== view.seriesId) view.mode = "classic";
   if (!modesFor(D.series[id]).some(m => m.id === view.mode)) view.mode = "classic";
-  view.seriesId = id;
   if (opts.unlimited != null) view.unlimited = opts.unlimited;
+  else if (id !== view.seriesId) view.unlimited = false; // a new series starts on its daily
+  view.seriesId = id;
   S.prefs.mode = view.mode; S.prefs.lastSeries = id; saveState();
   setAccent(id); setHash(id);
   startGame(id, view.mode, view.unlimited, opts.avoidId);
   renderPlay();
+}
+
+// The first sentence says what the cast covers; the fine print (how columns work) folds away.
+function cutoffNote(text) {
+  const m = /^(.+?[.!?])\s+(.+)$/s.exec(text || "");
+  if (!m) return h("p", { class: "cutoff" }, text);
+  return h("details", { class: "cutoff" }, h("summary", null, m[1], h("span", { class: "more" }, " More")), h("p", null, m[2]));
 }
 
 let ui = {};
@@ -299,7 +325,7 @@ function renderPlay() {
     h("div", null,
       h("button", { class: "crumb", onclick: renderHome }, "← All series"),
       h("h1", { class: "series-title" }, s.title),
-      h("p", { class: "cutoff" }, s.cutoff)),
+      cutoffNote(s.cutoff)),
     h("div", { class: "daybadge" }, game.unlimited ? "Unlimited · practice" : `Daily #${day + 1} · ${fmtDay(day)}`));
 
   const tabs = h("div", { class: "seg", role: "tablist", "aria-label": "Mode" }, modesFor(s).map(m =>
@@ -321,7 +347,7 @@ function renderPlay() {
   if (game.mode === "classic") {
     const cols = columns(s);
     ui.rows = h("div", { class: "rows" });
-    ui.grid = h("div", { class: "grid", role: "table", style: { gridTemplateColumns: `minmax(180px, 1.6fr) repeat(${cols.length - 1}, minmax(96px, 1fr))`, minWidth: `${180 + (cols.length - 1) * 102}px` } }, cols.map(c => h("div", { class: "gh", role: "columnheader", title: c.label }, c.label)), ui.rows);
+    ui.grid = h("div", { class: "grid classic", role: "table", style: { gridTemplateColumns: `minmax(180px, 1.6fr) repeat(${cols.length - 1}, minmax(96px, 1fr))`, minWidth: `${180 + (cols.length - 1) * 102}px` } }, cols.map(c => h("div", { class: "gh", role: "columnheader", title: c.label }, c.label)), ui.rows);
     ui.area.replaceChildren(h("div", { class: "grid-wrap" }, ui.grid),
       h("div", { class: "legend" },
         h("span", null, h("i", { style: { background: "var(--ok)" } }), "match"),
@@ -532,7 +558,7 @@ function classicRow(c, animate) {
     if (col.type === "number") val = val == null ? "?" : String(val);
     const children = [h("span", { class: `val${col.type === "number" ? " big" : ""}` }, val)];
     if (r.arrow) children.push(h("span", { class: "arrow" }, ARROW[col.type][r.arrow]));
-    return h("div", { class: cls, role: "cell", style: { "--i": i }, title: `${col.label}: ${val}` }, children);
+    return h("div", { class: cls, role: "cell", style: { "--i": i }, title: `${col.label}: ${val}`, "data-label": col.label }, children);
   }));
 }
 function listItem(c, animate) {
@@ -629,18 +655,24 @@ function shareText() {
     lines.push(game.guesses.map(id => id === game.answer.id ? "🟩" : "🟥").join(""));
     lines.push(game.revealed.length ? `💡 ${plural(game.revealed.length, "hint")} used` : "💡 No hints");
   }
-  if (/^https?:/.test(location.protocol)) lines.push(location.href.split("#")[0]);
+  if (/^https?:/.test(location.protocol)) lines.push(location.href.split("#")[0] + `#${game.seriesId}`);
   return lines.join("\n");
 }
-function share() {
-  const text = shareText();
+// Phones get the native share sheet (straight to the group chat); elsewhere the text goes to the clipboard.
+function shareOut(text) {
   const done = () => toast("Copied to clipboard");
   const fallback = () => {
-    const ta = h("textarea", { style: { position: "fixed", opacity: 0 } }, text); document.body.append(ta); ta.select();
-    try { document.execCommand("copy"); done(); } catch (e) { toast("Couldn't copy — select the text manually"); } ta.remove();
+    const ta = h("textarea", { readonly: "", style: { position: "fixed", opacity: 0 } }, text); document.body.append(ta);
+    ta.select(); ta.setSelectionRange(0, text.length); // iOS needs the explicit range
+    let ok = false; try { ok = document.execCommand("copy"); } catch (e) { /* not supported */ }
+    if (ok) done(); else toast("Couldn't copy — select the text manually"); ta.remove();
   };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  const copy = () => { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback(); };
+  const phone = window.matchMedia && matchMedia("(pointer: coarse)").matches;
+  if (phone && navigator.share) navigator.share({ text }).catch(e => { if (e && e.name !== "AbortError") copy(); });
+  else copy();
 }
+function share() { shareOut(shareText()); }
 
 /* ---------- ticker (countdown + day rollover) ---------- */
 let ticker = null;
@@ -656,14 +688,20 @@ function stopTicker() { if (ticker) clearInterval(ticker); ticker = null; }
 
 /* ---------- modals ---------- */
 const modal = $("#modal");
+let modalOpener = null; // focus goes back here when the dialog closes
 function openModal(title, ...body) {
+  if (modal.hidden) modalOpener = document.activeElement;
   modal.replaceChildren(h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": title },
     h("div", { class: "dialog-head" }, h("h2", null, title), h("button", { class: "ibtn", "aria-label": "Close", onclick: closeModal }, "✕")),
     body));
   modal.hidden = false;
   modal.querySelector(".ibtn").focus();
 }
-function closeModal() { modal.hidden = true; modal.replaceChildren(); }
+function closeModal() {
+  modal.hidden = true; modal.replaceChildren();
+  if (modalOpener && modalOpener.isConnected && modalOpener.focus) modalOpener.focus({ preventScroll: true });
+  modalOpener = null;
+}
 modal.addEventListener("click", e => { if (e.target === modal) closeModal(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !modal.hidden) closeModal(); });
 
@@ -714,14 +752,17 @@ function toast(msg) {
 
 /* ---------- boot ---------- */
 function route() {
-  const id = decodeURIComponent(location.hash.slice(1));
+  let id = location.hash.slice(1);
+  try { id = decodeURIComponent(id); } catch (e) { /* a malformed link like "#%" falls through to home */ }
   for (const t of TABS) if (t.route && t.route(id)) return;
-  if (id && D.series[id]) { if (id !== view.seriesId || !game) openSeries(id); return; }
+  if (id && D.series[id]) { if (id !== view.seriesId || !game || currentTab !== "characters") openSeries(id); return; }
   renderHome();
 }
 window.SHD = { APP, D, h, $, svg, toast, openModal, closeModal, get S() { return S; }, saveState, dayIndex, fmtDay, fmtCountdown, msToMidnight,
-  seededShuffle, cyrb53, norm, initials, plural, setAccent, setHash, topBar, registerTab, app, stopTicker };
+  seededShuffle, cyrb53, norm, initials, plural, setAccent, setHash, topBar, registerTab, app, stopTicker, shareOut };
 window.KAMEDLES = { get game() { return game; }, dayIndex, version: 2 };
-const boot = () => { route(); window.addEventListener("hashchange", route); };
+// Back/forward fire popstate and (for a hash change) hashchange too: route once per new address.
+const onNavigate = () => { if (location.href === routedHref) return; routedHref = location.href; route(); };
+const boot = () => { routedHref = location.href; route(); window.addEventListener("popstate", onNavigate); window.addEventListener("hashchange", onNavigate); };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else setTimeout(boot, 0);
 })();

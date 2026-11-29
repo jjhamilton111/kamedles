@@ -11,7 +11,7 @@
   --muted: #8189a8;
   --accent: #ff8a3d;
   --accent-ink: #14110a;
-  --ok: #1f8f56;
+  --ok: #1a7d4b;
   --part: #e0b028;
   --part-ink: #1b1600;
   --bad: #a63a47;
@@ -113,6 +113,11 @@ a { color: var(--accent); }
 .crumb:hover { color: var(--text); }
 .series-title { font-family: var(--font-display); font-weight: 900; font-size: clamp(38px, 7vw, 64px); line-height: .88; margin: 4px 0 0; text-transform: uppercase; color: var(--accent); letter-spacing: .005em; }
 .cutoff { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); max-width: 60ch; }
+.cutoff summary { cursor: pointer; list-style: none; }
+.cutoff summary::-webkit-details-marker { display: none; }
+.cutoff .more { color: var(--text-2); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.cutoff[open] .more { display: none; }
+.cutoff p { margin: 4px 0 0; }
 .daybadge { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); font-variant-numeric: tabular-nums; padding-bottom: 6px; }
 
 .controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
@@ -215,7 +220,7 @@ a { color: var(--accent); }
 .gi .avatar { width: 36px; height: 36px; background: rgba(0, 0, 0, .25); color: #fff; border-color: rgba(0, 0, 0, .2); }
 .gi.anim { animation: slidein .3s ease both; }
 @keyframes slidein { from { transform: translateY(-6px); opacity: 0; } to { transform: none; opacity: 1; } }
-.hints { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-top: 14px; }
+.hints { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 14px; }
 .hint {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
   border: 1px dashed var(--line-2); border-radius: 10px; padding: 9px 11px; font-size: 13.5px; min-height: 64px;
@@ -367,7 +372,7 @@ a { color: var(--accent); }
 .conn-row.fresh { animation: pop .35s cubic-bezier(.2, .8, .3, 1.4) both; }
 .conn-row.revealed { opacity: .72; }
 .conn-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.conn-tile { min-height: 72px; padding: 6px; border-radius: 12px; border: 0; background: var(--panel-2); color: var(--text); font: inherit; font-size: 15px; font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; cursor: pointer; transition: background .12s, transform .12s; }
+.conn-tile { min-height: 72px; padding: 6px; border-radius: 12px; border: 0; background: var(--panel-2); color: var(--text); font: inherit; font-size: 15px; font-weight: 800; line-height: 1.15; overflow-wrap: break-word; hyphens: auto; cursor: pointer; transition: background .12s, transform .12s; }
 .conn-tile:hover { background: color-mix(in srgb, var(--panel-2) 80%, var(--text)); }
 .conn-tile.on { background: var(--text); color: var(--ink); }
 .conn-tile.long { font-size: 12.5px; }
@@ -448,3 +453,58 @@ button.chip:hover { border-color: var(--accent); }
   .play-btn { width: 50px; height: 50px; }
   .bar-time { min-width: 64px; font-size: 12px; }
 }
+
+/* ---------- phone fixes (2026-11 review) ---------- */
+/* match / partial / miss carry a mark as well as a colour */
+.tile.ok:not(.name)::after, .tile.part::after, .tile.bad:not(.name)::after { position: absolute; top: 4px; right: 6px; font-size: 10px; font-weight: 900; opacity: .75; }
+.tile.ok:not(.name)::after { content: "✓"; }
+.tile.part::after { content: "≈"; }
+.tile.bad:not(.name)::after { content: "✕"; }
+@media (max-width: 560px) {
+  /* home: two cards per row */
+  .series-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .scard { min-height: 112px; padding: 11px 11px 10px; gap: 10px; }
+  .scard-big { font-size: 24px; }
+  .scard-title { display: none; }
+  .pill { font-size: 9.5px; padding: 2px 6px; }
+  /* Classic: each guess is a card (name on top, labelled tiles below), no sideways scrolling */
+  .grid-wrap:has(.grid.classic) { overflow-x: visible; }
+  .grid.classic { display: flex !important; flex-direction: column; gap: 10px; min-width: 0 !important; }
+  .grid.classic > .gh { display: none; }
+  .grid.classic .rows { display: flex; flex-direction: column; gap: 10px; }
+  .grid.classic .grow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+  .grid.classic .tile.name { grid-column: 1 / -1; min-height: 0; padding: 6px 8px; }
+  .grid.classic .tile.name .avatar { width: 40px; height: 40px; }
+  .grid.classic .tile:not(.name) { min-height: 64px; padding: 16px 4px 6px; font-size: 12.5px; }
+  .grid.classic .tile:not(.name)::before { content: attr(data-label); position: absolute; top: 4px; left: 6px; right: 16px; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; opacity: .8; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* iOS zooms into inputs under 16px */
+  .ep-search, .party-add input { font-size: 16px; }
+  /* bigger tap targets */
+  .crumb { padding: 10px 0; min-height: 40px; }
+  .seg button { padding: 10px 14px; }
+  .link-btn { min-height: 40px; }
+}
+@media (max-width: 480px) {
+  .sitetabs { gap: 2px; }
+  .sitetab { padding: 8px 4px; font-size: 12.5px; }
+}
+@media (max-width: 560px) {
+  .conn-tile { font-size: 13.5px; padding: 4px; }
+  .conn-tile.long { font-size: 11.5px; }
+  .conn-tile.xlong { font-size: 10px; }
+  /* Episodes: the guess grid fits a phone without sideways scrolling */
+  .grid.ep-grid { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, .9fr); min-width: 0; }
+  .grid.ep-grid .tile { font-size: 12px; }
+  .tile.ep-name .ep-code { min-width: 0; font-size: 12px; }
+}
+.conn-tile.xlong { font-size: 11px; }
+/* Episodes: tap an episode to select it, then confirm */
+.ep-pick.picked { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
+.ep-confirm { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; min-height: 40px; }
+.ep-confirm-text { font-size: 14px; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ep-confirm-text b { color: var(--accent); font-family: var(--font-display); }
+.ep-confirm-text.muted { color: var(--muted); }
+.ep-confirm .btn { flex: 0 0 auto; }
+/* Openings / Songs: confirm before the last give-up */
+.confirm-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+.boot { margin: 40vh 0 0; text-align: center; color: var(--muted); font-size: 14px; letter-spacing: .08em; text-transform: uppercase; }

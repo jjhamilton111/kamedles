@@ -101,7 +101,7 @@ function renderHome() {
       const s = C.sets[slug], r = X.S.games[recKey(slug, day)];
       const state = r ? (r.solved.length === 4 ? "done" : r.mistakes >= MISTAKES ? "lost" : r.guesses.length ? "live" : "") : "";
       return h("button", { class: "scard", style: { "--accent": slug === "music" ? "#1ed760" : accentOf(slug) }, onclick: () => start(slug) },
-        h("div", null, h("div", { class: "scard-big" }, s.label), h("div", { class: "scard-meta" }, slug === "music" ? "from your playlists" : `${s.groups.length} groups in the bank`)),
+        h("div", null, h("div", { class: "scard-big" }, s.label), h("div", { class: "scard-meta" }, slug === "music" ? "from your playlists" : `${s.groups.length} possible groups`)),
         h("div", { class: "pills" }, h("span", { class: `pill ${state}` }, state === "done" ? "Solved today" : state === "lost" ? "Out of tries" : state === "live" ? "In progress" : "Today's puzzle")));
     })));
 }
@@ -121,7 +121,7 @@ function render() {
     h("button", { role: "tab", "aria-selected": String(game.unlimited), onclick: () => start(game.slug, { unlimited: true }) }, "Unlimited"));
   ui.board = h("div", { class: "conn-board" });
   ui.result = h("div", { class: "result-host" });
-  app.replaceChildren(topBar({ tab: "connections", stats: openStats, help: openHelp }), head, h("div", { class: "controls" }, h("span", { class: "controls-note" }, `${plural(game.set.groups.length, "group")} in the bank`), dailyToggle),
+  app.replaceChildren(topBar({ tab: "connections", stats: openStats, help: openHelp }), head, h("div", { class: "controls" }, h("span", { class: "controls-note" }, `${game.set.groups.length} possible groups`), dailyToggle),
     h("section", { class: "board", "aria-live": "polite" }, game.puzzle ? ui.board : h("p", { class: "player-note" }, "Not enough groups to build a puzzle for this one yet."), ui.result));
   if (!game.puzzle) return;
   drawBoard();
@@ -136,7 +136,11 @@ function drawBoard(fresh = -1) {
   const rows = game.solved.map(gi => groupRow(gi, gi === fresh ? "fresh" : ""));
   // Out of mistakes: show what was left, marked as revealed rather than solved.
   if (lost()) game.puzzle.groups.forEach((g, gi) => { if (!game.solved.includes(gi)) rows.push(groupRow(gi, "revealed")); });
-  const tiles = over() ? [] : game.tiles.map(t => h("button", { type: "button", class: `conn-tile${game.selected.includes(t) ? " on" : ""}${t.length > 11 ? " long" : ""}`, "aria-pressed": String(game.selected.includes(t)), onclick: () => toggle(t) }, t));
+  // Redrawing rebuilds the buttons; keep keyboard focus on the same tile.
+  const focused = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("conn-tile") ? document.activeElement.dataset.tile : null;
+  // Size by the longest word so single long names (Doflamingo, Orochimaru) don't break mid-word on phones.
+  const size = t => { const w = Math.max(...t.split(/[\s-]+/).map(x => x.length)); return w >= 13 ? " xlong" : w >= 9 || t.length > 11 ? " long" : ""; };
+  const tiles = over() ? [] : game.tiles.map(t => h("button", { type: "button", class: `conn-tile${game.selected.includes(t) ? " on" : ""}${size(t)}`, "data-tile": t, "aria-pressed": String(game.selected.includes(t)), onclick: () => toggle(t) }, t));
   const left = MISTAKES - game.mistakes;
   const controls = over() ? null : h("div", { class: "conn-controls" },
     h("div", { class: "conn-mistakes", "aria-label": `${plural(left, "mistake")} left` }, "Mistakes left: ", ...Array.from({ length: MISTAKES }, (_, i) => h("i", { class: i < left ? "on" : "" }))),
@@ -146,6 +150,7 @@ function drawBoard(fresh = -1) {
       h("button", { class: "btn small primary", disabled: game.selected.length !== 4, onclick: submit }, "Submit")));
   ui.grid = tiles.length ? h("div", { class: "conn-grid" }, tiles) : null;
   ui.board.replaceChildren(...rows, ...(ui.grid ? [ui.grid] : []), ...(controls ? [controls] : []));
+  if (focused != null) { const again = tiles.find(b => b.dataset.tile === focused); if (again) again.focus({ preventScroll: true }); }
 }
 function toggle(t) {
   if (over()) return;
@@ -165,13 +170,13 @@ function submit() {
     game.selected = [];
     persist(won() ? "win" : null);
     drawBoard(gi);
-    if (won()) setTimeout(() => showResult(true), 500);
+    if (won()) { const g = game; setTimeout(() => { if (game === g && ui.result && ui.result.isConnected) showResult(true); }, 500); }
     return;
   }
   game.mistakes++;
   const best = Math.max(...game.puzzle.groups.map(g => game.selected.filter(t => g.members.includes(t)).length));
   persist(lost() ? "loss" : null);
-  if (lost()) { game.selected = []; drawBoard(); return setTimeout(() => showResult(true), 400); }
+  if (lost()) { game.selected = []; drawBoard(); const g = game; return setTimeout(() => { if (game === g && ui.result && ui.result.isConnected) showResult(true); }, 400); }
   if (best === 3) toast("One away…");
   if (ui.grid) for (const el of ui.grid.querySelectorAll(".conn-tile.on")) { el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
   drawBoardSoon();
@@ -205,9 +210,7 @@ function shareRows() {
 function share() {
   const lines = [`${X.APP.name} Connections #${game.day + 1} · ${game.set.label}`, ...shareRows()];
   if (/^https?:/.test(location.protocol)) lines.push(location.href.split("#")[0] + `#conn-${game.slug}`);
-  const text = lines.join("\n"), done = () => toast("Copied to clipboard");
-  const fallback = () => { const ta = h("textarea", { style: { position: "fixed", opacity: 0 } }, text); document.body.append(ta); ta.select(); try { document.execCommand("copy"); done(); } catch (e) { toast("Couldn't copy"); } ta.remove(); };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  X.shareOut(lines.join("\n"));
 }
 
 /* ---------- ticker / modals ---------- */
@@ -241,7 +244,7 @@ registerTab({
   route: id => {
     if (id === "connections") { renderHome(); return true; }
     const m = /^conn-([a-z0-9]+)$/.exec(id || "");
-    if (m && C.sets[m[1]]) { if (!game || game.slug !== m[1]) start(m[1]); return true; }
+    if (m && C.sets[m[1]]) { if (!game || game.slug !== m[1] || !ui.result || !ui.result.isConnected) start(m[1]); return true; }
     return false;
   },
 });

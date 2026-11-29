@@ -65,7 +65,7 @@ X.searchBox = searchBox;
 function episodePicker() {
   const s = game.show;
   const last = game.guesses.length ? game.list.find(ep => ep.i === game.guesses[game.guesses.length - 1]) : null;
-  let group = last ? last.g : 0, query = "";
+  let group = last ? last.g : 0, query = "", picked = null;
   const chips = h("div", { class: "ep-groups", role: "tablist", "aria-label": s.label });
   const search = h("input", { class: "ep-search", type: "search", placeholder: "Search all titles…", "aria-label": "Search episode titles", autocomplete: "off", spellcheck: "false" });
   const list = h("div", { class: "ep-list", "aria-label": "Episodes" });
@@ -76,13 +76,17 @@ function episodePicker() {
     const eps = q ? game.list.filter(ep => ep.terms[0].includes(q)) : game.list.filter(ep => ep.g === group);
     list.replaceChildren(...(eps.length ? eps.map(ep => {
       const used = game.guesses.includes(ep.i);
-      return h("button", { type: "button", class: `ep-pick${used ? " used" : ""}`, disabled: used, onclick: () => guess(ep) },
+      return h("button", { type: "button", class: `ep-pick${used ? " used" : ""}${picked === ep ? " picked" : ""}`, disabled: used, "aria-pressed": String(picked === ep), onclick: () => { picked = picked === ep ? null : ep; draw(); } },
         h("span", { class: "ep-code" }, q ? ep.code : s.label === "Arc" ? `#${ep.e}` : `E${ep.e}`),
         h("span", { class: "ep-title" }, ep.title));
     }) : [h("div", { class: "sug-empty" }, "No episode title matches that.")]));
+    if (picked && game.guesses.includes(picked.i)) picked = null;
+    confirm.replaceChildren(...(picked ? [h("span", { class: "ep-confirm-text" }, h("b", null, picked.code), " ", picked.title),
+      h("button", { type: "button", class: "btn primary small", onclick: () => { const ep = picked; picked = null; guess(ep); } }, "Guess")] : [h("span", { class: "ep-confirm-text muted" }, "Tap an episode, then Guess.")]));
   };
+  const confirm = h("div", { class: "ep-confirm" });
   search.addEventListener("input", () => { query = search.value; draw(); });
-  const box = h("div", { class: "ep-picker" }, h("div", { class: "ep-picker-top" }, chips, search), list);
+  const box = h("div", { class: "ep-picker" }, h("div", { class: "ep-picker-top" }, chips, search), list, confirm);
   box.redraw = draw;
   box.input = search;
   draw();
@@ -190,8 +194,8 @@ function render() {
     h("button", { role: "tab", "aria-selected": String(!game.unlimited), onclick: () => start(game.slug, { unlimited: false }) }, "Daily"),
     h("button", { role: "tab", "aria-selected": String(game.unlimited), onclick: () => start(game.slug, { unlimited: true }) }, "Unlimited"));
 
-  ui.img = h("img", { class: "ep-img", alt: "Episode still", src: epUrl(game.answer), referrerpolicy: "no-referrer", decoding: "async",
-    onerror: () => { ui.frame.classList.add("broken"); ui.frame.append(h("div", { class: "ep-broken" }, "Couldn't load this still. The claude.ai preview blocks outside images — open the site from your folder instead.")); } });
+  const img = ui.img = h("img", { class: "ep-img", alt: "Episode still", src: epUrl(game.answer), referrerpolicy: "no-referrer", decoding: "async",
+    onerror: () => { if (ui.img !== img) return; ui.frame.classList.add("broken"); ui.frame.append(h("div", { class: "ep-broken" }, "Couldn't load this still. Try again later, or switch to Unlimited for another one.")); } });
   ui.zoom = h("div", { class: "zoom-note" });
   ui.frame = h("div", { class: "ep-frame" }, ui.img, ui.zoom);
   ui.form = episodePicker();
@@ -200,14 +204,14 @@ function render() {
   const grid = h("div", { class: "grid ep-grid", role: "table" },
     h("div", { class: "gh", role: "columnheader" }, "Episode"), h("div", { class: "gh", role: "columnheader" }, s.label), h("div", { class: "gh", role: "columnheader" }, "Order"), ui.rows);
   ui.reveal = h("div", { class: "reveal-row" });
-  const board = h("section", { class: "board", "aria-live": "polite" }, ui.frame, ui.form, ui.result, h("div", { class: "grid-wrap" }, grid),
+  const board = h("section", { class: "board", "aria-live": "polite" }, ui.frame, ui.result, h("div", { class: "grid-wrap" }, grid),
     h("div", { class: "legend" },
       h("span", null, h("i", { style: { background: "var(--ok)" } }), "right"),
       h("span", null, h("i", { style: { background: "var(--part)" } }), `within ${CLOSE} episodes`),
       h("span", null, h("i", { style: { background: "var(--bad)" } }), "off"),
-      h("span", null, "▲ ▼ the answer is later / earlier")), ui.reveal);
+      h("span", null, "▲ ▼ the answer is later / earlier")), ui.form, ui.reveal);
   app.replaceChildren(topBar({ tab: "episodes", stats: openStats, help: openHelp }), head, h("div", { class: "controls" }, h("span", { class: "controls-note" }, "Stills: TVmaze"), toggle), board);
-  for (const i of game.guesses.slice().reverse()) ui.rows.append(row(game.list.find(ep => ep.i === i), false));
+  for (const i of game.guesses.slice().reverse()) { const ep = game.list.find(ep => ep.i === i); if (ep) ui.rows.append(row(ep, false)); }
   applyZoom(false);
   updateReveal();
   if (over()) showResult(false);
@@ -239,7 +243,7 @@ function guess(ep) {
   applyZoom(true);
   updateReveal();
   ui.form.redraw();
-  if (win) setTimeout(() => showResult(true), 3 * 110 + 450);
+  if (win) { const g = game; setTimeout(() => { if (game === g && ui.result && ui.result.isConnected) showResult(true); }, 3 * 110 + 450); }
 }
 function updateReveal() {
   ui.reveal.replaceChildren();
@@ -280,15 +284,13 @@ function share() {
   const s = game.show, n = game.guesses.length;
   const lines = [`${X.APP.name} Episodes #${game.day + 1} · ${s.short}`, game.solved ? `Solved in ${plural(n, "guess")}` : `Gave up after ${plural(n, "guess")}`];
   for (const i of game.guesses) {
-    const c = compare(game.list.find(ep => ep.i === i), game.answer);
+    const ep = game.list.find(ep => ep.i === i); if (!ep) continue;
+    const c = compare(ep, game.answer);
     const e = st => st.state === "ok" ? "🟩" : st.state === "part" ? "🟨" : st.arrow === "up" ? "🔼" : "🔽";
     lines.push(e(c.grp) + e(c.ep));
   }
-  if (/^https?:/.test(location.protocol)) lines.push(location.href.split("#")[0]);
-  const text = lines.join("\n");
-  const done = () => toast("Copied to clipboard");
-  const fallback = () => { const ta = h("textarea", { style: { position: "fixed", opacity: 0 } }, text); document.body.append(ta); ta.select(); try { document.execCommand("copy"); done(); } catch (e) { toast("Couldn't copy"); } ta.remove(); };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  if (/^https?:/.test(location.protocol)) lines.push(location.href.split("#")[0] + `#ep-${game.slug}`);
+  X.shareOut(lines.join("\n"));
 }
 function startTicker() {
   stopTicker();
@@ -321,7 +323,7 @@ registerTab({
   route: id => {
     if (id === "episodes") { renderHome(); return true; }
     const m = /^ep-([a-z0-9]+)$/.exec(id || "");
-    if (m && E.shows[m[1]]) { if (!game || game.slug !== m[1]) start(m[1], { unlimited: false }); return true; }
+    if (m && E.shows[m[1]]) { if (!game || game.slug !== m[1] || !ui.frame || !ui.frame.isConnected) start(m[1], { unlimited: false }); return true; }
     return false;
   },
 });

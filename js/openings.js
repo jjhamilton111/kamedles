@@ -27,7 +27,7 @@ let jsonpSeq = 0;
 function jsonp(url, ms = 9000) {
   return new Promise((resolve, reject) => {
     const cb = "__opdz" + (++jsonpSeq), sc = document.createElement("script");
-    const done = (fn, v) => { clearTimeout(t); delete window[cb]; sc.remove(); fn(v); };
+    const done = (fn, v) => { clearTimeout(t); window[cb] = () => {}; sc.remove(); fn(v); };
     const t = setTimeout(() => done(reject, new Error("timeout")), ms);
     window[cb] = d => done(resolve, d);
     sc.onerror = () => done(reject, new Error("blocked"));
@@ -36,8 +36,9 @@ function jsonp(url, ms = 9000) {
   });
 }
 const clipCache = {};
+const FRESH_MS = 10 * 60 * 1000;
 async function lookup(t) {
-  if (clipCache[t.i]) return clipCache[t.i];
+  if (clipCache[t.i] && Date.now() - clipCache[t.i].at < FRESH_MS) return clipCache[t.i];
   let info = null;
   if (t.dz) {
     try { const d = await jsonp(`https://api.deezer.com/track/${t.dz}`); if (d && d.preview) info = { url: d.preview, art: (d.album && (d.album.cover_xl || d.album.cover_big)) || "", link: d.link, via: "Deezer" }; }
@@ -49,7 +50,7 @@ async function lookup(t) {
       if (r && r.previewUrl) info = { url: r.previewUrl, art: (r.artworkUrl100 || "").replace("100x100bb", "600x600bb"), link: r.trackViewUrl, via: "Apple Music" };
     } catch (e) { /* no clip */ }
   }
-  if (info) clipCache[t.i] = info;
+  if (info) { info.at = Date.now(); clipCache[t.i] = info; }
   return info;
 }
 const HINTS = [
@@ -98,6 +99,8 @@ function setPlaying(on) {
   playing = on;
   if (ui.playBtn) { ui.playBtn.classList.toggle("playing", on); ui.playBtn.setAttribute("aria-label", on ? "Pause" : `Play ${clipLen()} second${clipLen() === 1 ? "" : "s"}`); }
 }
+function enforceLimit() { if (playing && audio && game && audio.currentTime >= clipLen()) { audio.pause(); setPlaying(false); } }
+document.addEventListener("visibilitychange", () => { if (document.hidden && playing) stopAudio(); });
 function stopAudio() { cancelAnimationFrame(raf); if (audio) audio.pause(); setPlaying(false); }
 const position = () => (audio && game.info && audio.dataset.src === game.info.url ? audio.currentTime : 0);
 function drawProgress(t) {
@@ -107,11 +110,17 @@ function drawProgress(t) {
 }
 async function play(fromStart) {
   if (!game.info) return toast(game.failed ? "No clip for this one" : "Still loading the clip…");
-  if (!audio || audio.dataset.src !== game.info.url) { if (audio) audio.pause(); audio = new Audio(game.info.url); audio.dataset.src = game.info.url; audio.preload = "auto"; }
+  if (Date.now() - (game.info.at || 0) > FRESH_MS) { const g = game, info = await lookup(game.answer); if (game !== g) return; if (info) game.info = info; }
+  if (!audio || audio.dataset.src !== game.info.url) { if (audio) audio.pause(); audio = new Audio(game.info.url); audio.dataset.src = game.info.url; audio.preload = "auto"; audio.addEventListener("timeupdate", enforceLimit); }
   audio.volume = prefs().songVol != null ? prefs().songVol : 0.7;
   cancelAnimationFrame(raf);
   if (fromStart || audio.ended || audio.currentTime >= clipLen() - 0.05) audio.currentTime = 0;
-  try { await audio.play(); } catch (e) { setPlaying(false); return toast("Tap play again — the browser blocked autoplay"); }
+  try { await audio.play(); } catch (e) {
+    setPlaying(false);
+    if (e && e.name === "NotAllowedError") return toast("Tap play again — the browser blocked autoplay");
+    game.info.at = 0; // probably an expired link: look it up again on the next tap
+    return toast("Couldn't play the clip — tap play to try again");
+  }
   setPlaying(true);
   const tick = () => {
     if (!ui.player || !ui.player.isConnected) { stopAudio(); return; }
@@ -150,7 +159,7 @@ function render() {
   ui.attempts = h("div", { class: "attempts" });
   ui.result = h("div", { class: "result-host" });
   app.replaceChildren(topBar({ tab: "openings", stats: openStats, help: openHelp }), head,
-    h("div", { class: "controls" }, h("label", { class: "vol" }, "🔊", vol), dayToggle),
+    h("div", { class: "controls" }, volumeWorks() && h("label", { class: "vol" }, "🔊", vol), dayToggle),
     h("section", { class: "board song-board", "aria-live": "polite" }, ui.player, ui.form, ui.result, ui.hints, ui.attempts));
   renderPlayer(); renderAttempts(); renderHints();
   if (over()) showResult(false); else setTimeout(() => ui.form.input.focus({ preventScroll: true }), 50);
@@ -167,7 +176,12 @@ function renderPlayer() {
   setPlaying(playing);
   drawProgress(position());
   const next = STEPS[Math.min(n + 1, STEPS.length - 1)] - STEPS[Math.min(n, STEPS.length - 1)];
-  const skip = !over() && h("button", { class: "btn small", onclick: skipStep }, n >= STEPS.length - 1 ? "Give up" : `Skip (+${next}s)`);
+  const last = n >= STEPS.length - 1;
+  const skip = over() ? null : last && ui.askGiveUp
+    ? h("span", { class: "confirm-inline" }, h("span", null, game.unlimited ? "Reveal the answer?" : "This counts as a loss for today."),
+        h("button", { class: "btn small", onclick: () => { ui.askGiveUp = false; renderPlayer(); } }, "Keep going"),
+        h("button", { class: "btn small primary", onclick: () => { ui.askGiveUp = false; skipStep(); } }, "Give up"))
+    : h("button", { class: "btn small", onclick: last ? () => { ui.askGiveUp = true; renderPlayer(); } : skipStep }, last ? "Give up" : `Skip (+${next}s)`);
   const status = game.failed ? h("p", { class: "player-note" }, "Couldn't load this clip. Try Unlimited for another one.")
     : !game.info ? h("p", { class: "player-note" }, "Loading clip…") : null;
   ui.player.replaceChildren(
@@ -238,6 +252,7 @@ function showResult(animate) {
         info && info.link && h("div", { class: "song-links" }, h("a", { href: info.link, target: "_blank", rel: "noopener" }, `Open on ${info.via}`)))),
     actions));
 }
+function volumeWorks() { try { const a = new Audio(); a.volume = 0.5; return a.volume === 0.5; } catch (e) { return false; } }
 function share() {
   const row = Array.from({ length: 6 }, (_, i) => {
     const st = game.steps[i];
@@ -248,9 +263,7 @@ function share() {
   }).join("");
   const lines = [`${X.APP.name} Openings #${game.day + 1}`, `🔊${row}`];
   if (/^https?:/.test(location.protocol)) lines.push(location.href.split("#")[0] + "#openings");
-  const text = lines.join("\n"), done = () => toast("Copied to clipboard");
-  const fallback = () => { const ta = h("textarea", { style: { position: "fixed", opacity: 0 } }, text); document.body.append(ta); ta.select(); try { document.execCommand("copy"); done(); } catch (e) { toast("Couldn't copy"); } ta.remove(); };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  X.shareOut(lines.join("\n"));
 }
 
 /* ---------- ticker / modals ---------- */
