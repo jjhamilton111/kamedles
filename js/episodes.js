@@ -9,56 +9,6 @@ const ZOOM = [3.4, 2.6, 2.0, 1.6, 1.28, 1];
 const REVEAL_AFTER = 6;
 const CLOSE = 3; // episodes away that still count as "close"
 
-/* ---------- search box (shared with the Songs tab) ---------- */
-function searchBox({ placeholder, items, exclude, render, onPick, empty }) {
-  const input = h("input", { class: "guess-input", id: "guess", type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder, "aria-label": placeholder, "aria-autocomplete": "list" });
-  const submit = h("button", { class: "guess-submit", type: "submit", disabled: true }, "Guess");
-  const list = h("div", { class: "suggest", role: "listbox", hidden: true });
-  let shown = [], active = -1;
-  const close = () => { list.hidden = true; shown = []; active = -1; };
-  const draw = () => {
-    const q = norm(input.value);
-    if (!q) return close();
-    const skip = exclude ? exclude() : new Set();
-    const scored = [];
-    for (const it of items()) {
-      if (skip.has(it.key)) continue;
-      let best = 0;
-      it.terms.forEach((t, k) => {
-        const n = t; // already normalised
-        let sc = n === q ? 4 : n.startsWith(q) ? 3 : n.split(" ").some(w => w.startsWith(q)) ? 2 : n.includes(q) ? 1 : 0;
-        if (sc && k === 0) sc += 0.5;
-        if (sc > best) best = sc;
-      });
-      if (best) scored.push({ it, best });
-    }
-    scored.sort((a, b) => b.best - a.best || a.it.sort - b.it.sort);
-    shown = scored.slice(0, 8).map(x => x.it);
-    active = shown.length ? 0 : -1;
-    submit.disabled = !shown.length;
-    list.replaceChildren(...(shown.length ? shown.map((it, i) => {
-      const b = h("button", { type: "button", class: "sug", role: "option", "aria-selected": String(i === active), onmousedown: e => e.preventDefault(), onclick: () => pick(it) }, render(it));
-      return b;
-    }) : [h("div", { class: "sug-empty" }, empty)]));
-    list.hidden = false;
-  };
-  const setActive = i => { active = (i + shown.length) % shown.length; [...list.children].forEach((n, j) => n.setAttribute("aria-selected", String(j === active))); list.children[active].scrollIntoView({ block: "nearest" }); };
-  const pick = it => { close(); input.value = ""; submit.disabled = true; onPick(it); };
-  input.addEventListener("input", draw);
-  input.addEventListener("focus", draw);
-  input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) close(); }, 120));
-  input.addEventListener("keydown", e => {
-    if (list.hidden || !shown.length) return;
-    if (e.key === "ArrowDown") { e.preventDefault(); setActive(active + 1); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setActive(active - 1); }
-    else if (e.key === "Escape") close();
-  });
-  const form = h("form", { class: "guess-form", onsubmit: e => { e.preventDefault(); if (shown.length) pick(shown[Math.max(0, active)]); } }, input, submit, list);
-  form.input = input;
-  return form;
-}
-X.searchBox = searchBox;
-
 /* ---------- episode picker: choose the season / book / arc, then the episode ---------- */
 // Every episode of the chosen group is listed, so nothing gets cut off; typing searches titles across
 // all groups instead. Starts on the group of the latest guess, never on anything that hints the answer.
@@ -77,7 +27,7 @@ function episodePicker() {
     list.replaceChildren(...(eps.length ? eps.map(ep => {
       const used = game.guesses.includes(ep.i);
       return h("button", { type: "button", class: `ep-pick${used ? " used" : ""}${picked === ep ? " picked" : ""}`, disabled: used, "aria-pressed": String(picked === ep), onclick: () => { picked = picked === ep ? null : ep; draw(); } },
-        h("span", { class: "ep-code" }, q ? ep.code : s.label === "Arc" ? `#${ep.e}` : `E${ep.e}`),
+        h("span", { class: "ep-code" }, q ? ep.code : `E${ep.e}`),
         h("span", { class: "ep-title" }, ep.title));
     }) : [h("div", { class: "sug-empty" }, "No episode title matches that.")]));
     if (picked && game.guesses.includes(picked.i)) picked = null;
@@ -104,11 +54,10 @@ function episodes(slug) {
     const g = ep.g + 1, pre = show.label === "Book" ? "b" : "s";
     ep.key = ep.i; ep.sort = ep.i;
     ep.terms = [norm(ep.title), norm(`${pre}${g}e${ep.e}`), norm(`s${g}e${ep.e}`), `${g}x${ep.e}`, norm(`${pre}${g} e${ep.e}`), norm(show.groups[ep.g])];
-    if (show.label === "Arc") ep.terms.push(String(ep.e), `ep ${ep.e}`, `episode ${ep.e}`);
   }
   return (epsCache[slug] = list);
 }
-function epCode(show, ep) { return show.label === "Arc" ? `Ep ${ep.e}` : `${show.label === "Book" ? "B" : "S"}${ep.g + 1} · E${ep.e}`; }
+const epCode = (show, ep) => `${show.label === "Book" ? "B" : "S"}${ep.g + 1} · E${ep.e}`;
 const epUrl = ep => E.base + ep.img;
 function dailyEpisode(slug, day) {
   const list = episodes(slug), n = list.length;
@@ -141,14 +90,7 @@ function persist(outcome) {
   if (game.unlimited) return;
   const S = X.S;
   S.games[recKey(game.slug, game.day)] = { guesses: game.guesses, solved: game.solved, gaveUp: game.gaveUp };
-  if (outcome) {
-    const k = `ep:${game.slug}`;
-    const st = S.stats[k] || (S.stats[k] = { played: 0, won: 0, streak: 0, max: 0, lastDay: null, dist: {} });
-    st.played++;
-    if (outcome === "win") { st.won++; st.streak = st.lastDay === game.day - 1 ? st.streak + 1 : 1; st.max = Math.max(st.max, st.streak); const n = game.guesses.length; st.dist[n] = (st.dist[n] || 0) + 1; }
-    else st.streak = 0;
-    st.lastDay = game.day;
-  }
+  if (outcome) X.recordResult(`ep:${game.slug}`, game.day, outcome === "win", game.guesses.length);
   X.saveState();
 }
 function compare(g, a) {
@@ -176,7 +118,7 @@ function renderHome() {
           h("div", { class: "scard-meta" }, `${episodes(slug).length} episodes · ${s.groups.length} ${s.label.toLowerCase()}${s.groups.length === 1 ? "" : "s"}`)),
         h("div", { class: "pills" }, h("span", { class: `pill ${state}` }, state === "done" ? "Solved today" : state === "lost" ? "Revealed" : state === "live" ? "In progress" : "Today's still")));
     })),
-    h("footer", { class: "foot" }, "Left out on purpose: One Piece, Naruto, Black Clover, Dragon Ball, SpongeBob and Power Rangers — too many episodes to be fair. Episode lists and stills come from TVmaze (tvmaze.com)."));
+    h("footer", { class: "foot" }, "Only shows whose episodes people can actually name. Episode lists and stills come from TVmaze (tvmaze.com)."));
 }
 
 /* ---------- play ---------- */
@@ -231,7 +173,7 @@ function row(ep, animate) {
   return h("div", { class: "grow", role: "row" },
     h("div", { class: `tile name ep-name${animate ? " anim" : ""}`, role: "cell", style: { "--i": 0 } }, h("span", { class: "ep-code" }, ep.code), h("span", null, ep.title)),
     h("div", { class: cls(c.grp), role: "cell", style: { "--i": 1 } }, h("span", { class: "val" }, s.groups[ep.g]), arrow(c.grp)),
-    h("div", { class: cls(c.ep), role: "cell", style: { "--i": 2 } }, h("span", { class: "val big" }, ep.code.replace(/^.*E/, "E").replace(/^Ep /, "#")), arrow(c.ep)));
+    h("div", { class: cls(c.ep), role: "cell", style: { "--i": 2 } }, h("span", { class: "val big" }, `E${ep.e}`), arrow(c.ep)));
 }
 function guess(ep) {
   if (!game || over() || game.guesses.includes(ep.i)) return;
@@ -305,18 +247,12 @@ function stopTicker() { if (ticker) clearInterval(ticker); ticker = null; }
 /* ---------- modals ---------- */
 function openHelp() {
   openModal("Episodes",
-    h("p", null, "You get one still from an episode, zoomed way in. Pick the season (book, or arc for Hunter x Hunter) and then the episode, or search by title. Every miss zooms the picture out a step; after five misses you see the whole frame."),
-    h("p", null, `Each guess tells you whether you picked the right ${"season / book / arc"} and whether the answer comes earlier or later. Yellow means you're within ${CLOSE} episodes.`),
+    h("p", null, "You get one still from an episode, zoomed way in. Pick the book and then the episode, or search by title. Every miss zooms the picture out a step; after five misses you see the whole frame."),
+    h("p", null, `Each guess tells you whether you picked the right book and whether the answer comes earlier or later. Yellow means you're within ${CLOSE} episodes.`),
     h("p", null, "One daily still per show, the same for everyone, resetting at midnight. Unlimited hands out random stills and doesn't touch your stats."),
     h("p", null, "Episode titles and stills come from TVmaze."));
 }
-function openStats() {
-  const k = `ep:${game ? game.slug : ""}`;
-  const st = X.S.stats[k] || { played: 0, won: 0, streak: 0, max: 0, dist: {} };
-  const pct = st.played ? Math.round(100 * st.won / st.played) : 0;
-  openModal(`${game ? game.show.short : ""} episode stats`,
-    h("div", { class: "stat-grid" }, [["Played", st.played], ["Win %", pct], ["Streak", st.streak], ["Best", st.max]].map(([a, b]) => h("div", { class: "stat" }, h("b", null, b), h("span", null, a)))));
-}
+const openStats = () => { if (game) X.openStatsFor(`${game.show.short} episode stats`, `ep:${game.slug}`); };
 
 registerTab({
   id: "episodes", label: "Episodes", home: renderHome, help: openHelp,

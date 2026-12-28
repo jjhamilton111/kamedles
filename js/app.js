@@ -110,6 +110,15 @@ function saveState() {
   catch (e) { if (!saveWarned && typeof toast === "function") { saveWarned = true; try { toast("Couldn't save progress on this device (storage is full or blocked)"); } catch (_) {} } }
 }
 
+// Every game's stats live in S.stats[key]; `bucket` is the bar it lands in (tries, guesses or mistakes).
+function recordResult(key, day, won, bucket) {
+  const st = S.stats[key] || (S.stats[key] = { played: 0, won: 0, streak: 0, max: 0, lastDay: null, dist: {} });
+  st.played++;
+  if (won) { st.won++; st.streak = st.lastDay === day - 1 ? st.streak + 1 : 1; st.max = Math.max(st.max, st.streak); st.dist[bucket] = (st.dist[bucket] || 0) + 1; }
+  else st.streak = 0;
+  st.lastDay = day;
+}
+
 /* ---------- game model ---------- */
 let game = null;
 const view = { seriesId: null, mode: MODES.some(m => m.id === S.prefs.mode) ? S.prefs.mode : "classic", unlimited: false };
@@ -177,16 +186,7 @@ const isOver = () => game.solved || game.gaveUp;
 function persistGame(outcome) {
   if (game.unlimited) return;
   S.games[game.key] = { answer: game.answer.id, quote: game.quote || undefined, guesses: game.guesses, solved: game.solved, gaveUp: game.gaveUp, hints: game.revealed };
-  if (outcome) {
-    const k = `${game.seriesId}:${game.mode}`;
-    const st = S.stats[k] || (S.stats[k] = { played: 0, won: 0, streak: 0, max: 0, lastDay: null, dist: {} });
-    st.played++;
-    if (outcome === "win") {
-      st.won++; st.streak = st.lastDay === game.day - 1 ? st.streak + 1 : 1; st.max = Math.max(st.max, st.streak);
-      const n = game.guesses.length; st.dist[n] = (st.dist[n] || 0) + 1;
-    } else st.streak = 0;
-    st.lastDay = game.day;
-  }
+  if (outcome) recordResult(`${game.seriesId}:${game.mode}`, game.day, outcome === "win", game.guesses.length);
   saveState();
 }
 
@@ -722,32 +722,85 @@ function openHelp() {
     h("h3", null, "The casts"),
     h("p", null, "Only characters a viewer would actually know: main cast, supporting cast, major villains. Everything comes from the show itself (no manga-only material), up to where each show has aired. No horses."));
 }
+// The numbers and bars of one game's stats. `rows` are [bucket or list of buckets, label].
+function statsPanel(key, heading, rows) {
+  const st = S.stats[key] || { played: 0, won: 0, streak: 0, max: 0, dist: {} };
+  const bars = (rows || []).map(([k, label]) => [label, [].concat(k).reduce((n, x) => n + (st.dist[x] || 0), 0)]), top = Math.max(1, ...bars.map(b => b[1]));
+  return [
+    h("div", { class: "stat-grid" }, [["Played", st.played], ["Win %", st.played ? Math.round(100 * st.won / st.played) : 0], ["Streak", st.streak], ["Best", st.max]].map(([k, v]) => h("div", { class: "stat" }, h("b", null, v), h("span", null, k)))),
+    rows && h("h3", null, heading),
+    rows && h("div", { class: "dist" }, bars.map(([label, v]) => h("div", { class: "drow" }, h("span", null, label), h("div", { class: "dbar" }, v ? h("i", { style: { width: `${Math.max(8, 100 * v / top)}%` } }, v) : null))))].filter(Boolean);
+}
+const openStatsFor = (title, ...panel) => openModal(title, ...statsPanel(...panel));
 function openStats() {
   if (!game) return;
   const s = game.series;
   const body = h("div", null);
   const render = modeId => {
-    const st = S.stats[`${game.seriesId}:${modeId}`] || { played: 0, won: 0, streak: 0, max: 0, dist: {} };
-    const pct = st.played ? Math.round(100 * st.won / st.played) : 0;
-    const maxN = Math.max(1, ...Object.values(st.dist));
-    const keys = Array.from({ length: 8 }, (_, i) => i + 1);
-    const over = Object.entries(st.dist).filter(([k]) => Number(k) > 8).reduce((a, [, v]) => a + v, 0);
+    const dist = (S.stats[`${game.seriesId}:${modeId}`] || { dist: {} }).dist;
+    const rows = [...Array.from({ length: 8 }, (_, i) => [i + 1, String(i + 1)]), [Object.keys(dist).filter(k => Number(k) > 8), "9+"]];
     body.replaceChildren(
       h("div", { class: "mode-switch seg small" }, MODES.map(m => h("button", { "aria-selected": String(m.id === modeId), onclick: () => render(m.id) }, m.label))),
-      h("div", { class: "stat-grid" }, [["Played", st.played], ["Win %", pct], ["Streak", st.streak], ["Best", st.max]].map(([k, v]) => h("div", { class: "stat" }, h("b", null, v), h("span", null, k)))),
-      h("h3", null, "Guess distribution"),
-      h("div", { class: "dist" }, [...keys.map(k => [String(k), st.dist[k] || 0]), ["9+", over]].map(([k, v]) =>
-        h("div", { class: "drow" }, h("span", null, k), h("div", { class: "dbar" }, v ? h("i", { style: { width: `${Math.max(8, 100 * v / maxN)}%` } }, v) : null)))));
+      ...statsPanel(`${game.seriesId}:${modeId}`, "Guess distribution", rows));
   };
   render(game.mode);
   openModal(`${s.short} stats`, body);
 }
 
+/* ---------- search box (Songs and Openings tabs) ---------- */
+function searchBox({ placeholder, items, exclude, render, onPick, empty }) {
+  const input = h("input", { class: "guess-input", id: "guess", type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder, "aria-label": placeholder, "aria-autocomplete": "list" });
+  const submit = h("button", { class: "guess-submit", type: "submit", disabled: true }, "Guess");
+  const list = h("div", { class: "suggest", role: "listbox", hidden: true });
+  let shown = [], active = -1;
+  const close = () => { list.hidden = true; shown = []; active = -1; };
+  const draw = () => {
+    const q = norm(input.value);
+    if (!q) return close();
+    const skip = exclude ? exclude() : new Set();
+    const scored = [];
+    for (const it of items()) {
+      if (skip.has(it.key)) continue;
+      let best = 0;
+      it.terms.forEach((t, k) => {
+        const n = t; // already normalised
+        let sc = n === q ? 4 : n.startsWith(q) ? 3 : n.split(" ").some(w => w.startsWith(q)) ? 2 : n.includes(q) ? 1 : 0;
+        if (sc && k === 0) sc += 0.5;
+        if (sc > best) best = sc;
+      });
+      if (best) scored.push({ it, best });
+    }
+    scored.sort((a, b) => b.best - a.best || a.it.sort - b.it.sort);
+    shown = scored.slice(0, 8).map(x => x.it);
+    active = shown.length ? 0 : -1;
+    submit.disabled = !shown.length;
+    list.replaceChildren(...(shown.length ? shown.map((it, i) => {
+      const b = h("button", { type: "button", class: "sug", role: "option", "aria-selected": String(i === active), onmousedown: e => e.preventDefault(), onclick: () => pick(it) }, render(it));
+      return b;
+    }) : [h("div", { class: "sug-empty" }, empty)]));
+    list.hidden = false;
+  };
+  const setActive = i => { active = (i + shown.length) % shown.length; [...list.children].forEach((n, j) => n.setAttribute("aria-selected", String(j === active))); list.children[active].scrollIntoView({ block: "nearest" }); };
+  const pick = it => { close(); input.value = ""; submit.disabled = true; onPick(it); };
+  input.addEventListener("input", draw);
+  input.addEventListener("focus", draw);
+  input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) close(); }, 120));
+  input.addEventListener("keydown", e => {
+    if (list.hidden || !shown.length) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); setActive(active + 1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActive(active - 1); }
+    else if (e.key === "Escape") close();
+  });
+  const form = h("form", { class: "guess-form", onsubmit: e => { e.preventDefault(); if (shown.length) pick(shown[Math.max(0, active)]); } }, input, submit, list);
+  form.input = input;
+  return form;
+}
+
 /* ---------- toast ---------- */
 let toastTimer = null;
-function toast(msg) {
+function toast(msg, ms = 1800) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 1800);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 
 /* ---------- boot ---------- */
@@ -759,7 +812,7 @@ function route() {
   renderHome();
 }
 window.SHD = { APP, D, h, $, svg, toast, openModal, closeModal, get S() { return S; }, saveState, dayIndex, fmtDay, fmtCountdown, msToMidnight,
-  seededShuffle, cyrb53, norm, initials, plural, setAccent, setHash, topBar, registerTab, app, stopTicker, shareOut };
+  seededShuffle, cyrb53, norm, initials, plural, setAccent, setHash, topBar, registerTab, app, stopTicker, shareOut, searchBox, recordResult, openStatsFor };
 window.KAMEDLES = { get game() { return game; }, dayIndex, version: 2 };
 // Back/forward fire popstate and (for a hash change) hashchange too: route once per new address.
 const onNavigate = () => { if (location.href === routedHref) return; routedHref = location.href; route(); };

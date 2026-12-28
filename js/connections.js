@@ -15,36 +15,77 @@ function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = 
 function shuffle(arr, rng) { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 const seedFor = (slug, day) => cyrb53(`conn|${slug}|${day}`) >>> 0;
 
-// Picks 4 groups and 4 members of each. A member who also belongs to another chosen group is never
-// dealt, so every tile has exactly one home, and groups listed in each other's `no` (two slices of one
-// list, like a show's main and recurring cast) never share a board. Attempts alternate between one
-// group per difficulty level and any four groups, so small banks with lots of overlap still get
-// varied boards. Colours follow difficulty order within the board (yellow → purple), never repeating.
+// A board is 4 groups and 4 members of each. Like the NYT game, a tile may fit two of the groups (a red
+// herring), but only one way of sorting all sixteen works. `hidden` counts the groups that aren't on the
+// board but could be made from its tiles (four Firebenders spread over other groups). Boards avoid those where
+// the bank allows it, and submit() doesn't charge a mistake for finding one. Level 4 wordplay doesn't count.
+// Groups in each other's `no` (two slices of one list, like main and recurring cast) never share a board.
+const prepared = new WeakMap();
+function prepare(set) {
+  if (prepared.has(set)) return prepared.get(set);
+  const homes = new Map(); // name -> the groups it's in
+  set.groups.forEach((g, i) => { for (const m of g.members) { const k = norm(m); if (!homes.has(k)) homes.set(k, []); homes.get(k).push(i); } });
+  const p = { homesOf: m => homes.get(norm(m)) || [], apart: (i, j) => i !== j && !(set.groups[i].no || []).includes(j) };
+  prepared.set(set, p);
+  return p;
+}
+// How many ways can these tiles be split over the four groups, four each? (stops counting at 2)
+function solutions(fits) {
+  const room = [4, 4, 4, 4];
+  const walk = k => { if (k === fits.length) return 1; let n = 0; for (const g of fits[k]) if (room[g]) { room[g]--; n += walk(k + 1); room[g]++; if (n > 1) break; } return n; };
+  return walk(0);
+}
+// Deals four given groups: always the same board for the same seed, or null when that deal breaks a rule.
+function deal(set, ids, seed) {
+  const { homesOf } = prepare(set), rng = mulberry32(seed), used = new Set(), picks = [[], [], [], []];
+  const fitsOf = m => homesOf(m).filter(i => ids.includes(i)).map(i => ids.indexOf(i));
+  const take = (k, m) => { used.add(norm(m)); picks[k].push(m); };
+  const members = ids.map(i => shuffle(set.groups[i].members, rng).map(m => ({ m, two: fitsOf(m).length > 1 })));
+  let want = Math.floor(rng() * 5); // red herrings to aim for, two per group at most
+  for (const k of shuffle([0, 1, 2, 3], rng)) for (const x of members[k]) if (want && x.two && picks[k].length < 2 && !used.has(norm(x.m))) { take(k, x.m); want--; }
+  for (let k = 0; k < 4; k++) { for (const two of [false, true]) for (const x of members[k]) if (x.two === two && picks[k].length < 4 && !used.has(norm(x.m))) take(k, x.m); if (picks[k].length < 4) return null; }
+  const tiles = picks.flat(), fits = tiles.map(fitsOf), herrings = fits.filter(f => f.length > 1).length;
+  if (herrings > 4 || solutions(fits.slice().sort((a, b) => a.length - b.length)) !== 1) return null;
+  const others = {}; // groups not on the board -> which row each of their tiles sits in
+  tiles.forEach((m, t) => { for (const i of homesOf(m)) if (!ids.includes(i)) (others[i] || (others[i] = [])).push(t >> 2); });
+  const hidden = Object.entries(others).filter(([i, t]) => set.groups[i].level < 4 && (t.length > 4 || (t.length === 4 && t.some(k => k !== t[0])))).length;
+  if (hidden > 2) return null;
+  // Colours follow difficulty within the board (yellow to purple), never repeating.
+  const groups = ids.map((i, k) => ({ title: set.groups[i].title, level: set.groups[i].level, members: picks[k] }))
+    .sort((a, b) => a.level - b.level || rng() - 0.5).map((g, i) => ({ ...g, color: i + 1 }));
+  return { groups, tiles: shuffle(tiles, rng), hidden, herrings, decoys: Object.values(others).filter(t => t.length === 3 && new Set(t).size > 1).length };
+}
+// Four random groups that may share a board, one per difficulty level where possible.
+function drawGroups(set, rng, weight = () => 1, spread = rng() < 0.7) {
+  const { apart } = prepare(set), ids = [];
+  const pick = level => {
+    const open = set.groups.map((g, i) => i).filter(i => (!level || set.groups[i].level === level) && ids.every(o => apart(i, o)));
+    let r = rng() * open.reduce((n, i) => n + weight(i), 0);
+    for (const i of open) if ((r -= weight(i)) <= 0) { ids.push(i); return true; }
+    return false;
+  };
+  if (spread) for (const level of shuffle([1, 2, 3, 4], rng)) pick(level);
+  while (ids.length < 4 && pick());
+  return ids.length === 4 ? ids : null;
+}
+const worth = b => [0, 3, 4.5, 5, 3.5][b.herrings] + new Set(b.groups.map(g => g.level)).size * 1.2 + Math.min(b.decoys, 2) * 0.6 - b.hidden * 4; // how good a board is
+// Unlimited: the best of a handful of random boards.
 function makePuzzle(set, seed) {
   const rng = mulberry32(seed);
-  const pick = arr => arr[Math.floor(rng() * arr.length)];
-  const groups = set.groups.map((g, i) => ({ g, i, keys: new Set(g.members.map(norm)) }));
-  const fits = (x, chosen) => !chosen.includes(x) && !(x.g.no && chosen.some(o => x.g.no.includes(o.i)));
-  if (groups.length < 4) return null;
-  for (let attempt = 0; attempt < 400; attempt++) {
-    const chosen = [];
-    if (attempt % 2 === 0) for (const level of shuffle([1, 2, 3, 4], rng)) {
-      const bucket = groups.filter(x => x.g.level === level && fits(x, chosen));
-      if (bucket.length) chosen.push(pick(bucket));
-    }
-    for (let tries = 0; chosen.length < 4 && tries < 60; tries++) { const x = pick(groups); if (fits(x, chosen)) chosen.push(x); }
-    if (chosen.length < 4) continue;
-    const pools = chosen.map(x => x.g.members.filter(m => chosen.every(o => o === x || !o.keys.has(norm(m)))));
-    if (pools.some(p => p.length < 4)) continue;
-    const picks = pools.map(p => shuffle(p, rng).slice(0, 4));
-    if (new Set(picks.flat().map(norm)).size !== 16) continue;
-    const out = chosen.map((x, i) => ({ title: x.g.title, level: x.g.level, members: picks[i] }))
-      .sort((a, b) => a.level - b.level || rng() - 0.5).map((g, i) => ({ ...g, color: i + 1 }));
-    return { groups: out, tiles: shuffle(picks.flat(), rng) };
+  let best = null;
+  for (let tries = 0, found = 0; tries < 1500 && found < 6; tries++) {
+    const ids = drawGroups(set, rng), b = ids && deal(set, ids, (rng() * 4294967296) >>> 0);
+    if (b) { found++; if (!best || worth(b) > worth(best)) best = b; }
   }
-  return null;
+  return best;
 }
-window.KConnGen = { makePuzzle, seedFor, norm };
+// Dailies are picked ahead of time by tools/build-connections.mjs, which spaces groups and names out over the
+// year; each is stored as its four groups and a deal number. Past the end of that list, one is made on the spot.
+function dailyPuzzle(set, slug, day) {
+  const plan = set.days && set.days[day - set.from];
+  return (plan && deal(set, plan.slice(0, 4), plan[4])) || makePuzzle(set, seedFor(slug, day));
+}
+window.KConnGen = { makePuzzle, dailyPuzzle, deal, drawGroups, solutions, worth, prepare, mulberry32, seedFor, norm };
 
 const X = window.SHD, C = window.DLE && window.DLE.connections;
 if (!X || !C) return;
@@ -61,7 +102,7 @@ function start(slug, opts = {}) {
   const set = C.sets[slug], day = dayIndex(), unlimited = !!opts.unlimited;
   // A saved daily keeps the board it was played with, even if the group bank changed since.
   const saved = unlimited ? null : X.S.games[recKey(slug, day)];
-  const puzzle = (saved && saved.puzzle) || makePuzzle(set, unlimited ? (Math.random() * 4294967296) >>> 0 : seedFor(slug, day));
+  const puzzle = (saved && saved.puzzle) || (unlimited ? makePuzzle(set, (Math.random() * 4294967296) >>> 0) : dailyPuzzle(set, slug, day));
   game = { slug, set, day, unlimited, puzzle,
     tiles: saved ? saved.tiles.slice() : puzzle ? puzzle.tiles.slice() : [],
     solved: saved ? saved.solved.slice() : [], guesses: saved ? saved.guesses.slice() : [], mistakes: saved ? saved.mistakes : 0, selected: [] };
@@ -76,14 +117,7 @@ function persist(outcome) {
   if (game.unlimited) return;
   const S = X.S;
   S.games[recKey(game.slug, game.day)] = { puzzle: game.puzzle, tiles: game.tiles, solved: game.solved, guesses: game.guesses, mistakes: game.mistakes };
-  if (outcome) {
-    const k = `conn:${game.slug}`;
-    const st = S.stats[k] || (S.stats[k] = { played: 0, won: 0, streak: 0, max: 0, lastDay: null, dist: {} });
-    st.played++;
-    if (outcome === "win") { st.won++; st.streak = st.lastDay === game.day - 1 ? st.streak + 1 : 1; st.max = Math.max(st.max, st.streak); st.dist[game.mistakes] = (st.dist[game.mistakes] || 0) + 1; }
-    else st.streak = 0;
-    st.lastDay = game.day;
-  }
+  if (outcome) X.recordResult(`conn:${game.slug}`, game.day, outcome === "win", game.mistakes);
   X.saveState();
 }
 
@@ -162,6 +196,8 @@ function submit() {
   if (over() || game.selected.length !== 4) return;
   const key = game.selected.slice().sort().join("|");
   if (game.guesses.some(g => g.slice().sort().join("|") === key)) return toast("Already guessed");
+  const real = game.set.groups.find(g => game.selected.every(t => g.members.includes(t)) && !game.puzzle.groups.some(o => o.title === g.title));
+  if (real && !game.puzzle.groups.some(g => game.selected.every(t => g.members.includes(t)))) return toast(`${real.title}: true, but not one of today's groups. No mistake counted.`, 3600);
   game.guesses.push(game.selected.slice());
   const gi = game.puzzle.groups.findIndex(g => game.selected.every(t => g.members.includes(t)));
   if (gi >= 0) {
@@ -227,17 +263,9 @@ function openHelp() {
   openModal("Connections",
     h("p", null, "Sixteen tiles hide four groups of four: a crew, a family, a power type, a sneaky shared trait. Pick four tiles you think belong together and press Submit."),
     h("p", null, "Right groups lock in with their colour, from yellow (easiest) through green and blue to purple (trickiest). You can make four mistakes; \"One away…\" means three of your four were right."),
-    h("p", null, "Every tile fits exactly one group, even when it looks like it could fit two. Each show gets its own daily puzzle, and the Music one is built from the songs in your playlists. Unlimited deals a fresh board every time."));
+    h("p", null, "Watch for red herrings: a tile can fit two groups, but only one way of sorting all sixteen works. If you find a real group that isn't one of the four, you'll be told and it won't cost you a mistake. Each show gets its own daily puzzle, and the Music one is built from the songs in your playlists. Unlimited deals a fresh board every time."));
 }
-function openStats() {
-  const st = X.S.stats[`conn:${game ? game.slug : ""}`] || { played: 0, won: 0, streak: 0, max: 0, dist: {} };
-  const pct = st.played ? Math.round(100 * st.won / st.played) : 0;
-  const maxN = Math.max(1, ...Object.values(st.dist));
-  openModal(`${game ? game.set.label : ""} Connections stats`,
-    h("div", { class: "stat-grid" }, [["Played", st.played], ["Win %", pct], ["Streak", st.streak], ["Best", st.max]].map(([a, b]) => h("div", { class: "stat" }, h("b", null, b), h("span", null, a)))),
-    h("h3", null, "Mistakes in solved puzzles"),
-    h("div", { class: "dist" }, [0, 1, 2, 3].map(k => { const v = st.dist[k] || 0; return h("div", { class: "drow" }, h("span", null, k), h("div", { class: "dbar" }, v ? h("i", { style: { width: `${Math.max(8, 100 * v / maxN)}%` } }, v) : null)); })));
-}
+const openStats = () => { if (game) X.openStatsFor(`${game.set.label} Connections stats`, `conn:${game.slug}`, "Mistakes in solved puzzles", [0, 1, 2, 3].map(k => [k, String(k)])); };
 
 registerTab({
   id: "connections", label: "Connections", home: renderHome, help: openHelp,

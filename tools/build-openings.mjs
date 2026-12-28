@@ -13,6 +13,7 @@
 //         remix, cover, re-recorded and other versions are rejected — and the earliest recording wins.
 // Every lookup is cached in sources/openings-cache.json, so a re-run only fetches what's new.
 // sources/openings-review.txt lists every match and every dropped opening, for a manual look.
+// Afterwards run `node tools/check-clips.mjs openings --fix`: cached matches may have lost their clip since.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -29,7 +30,7 @@ const WESTERN = [
   ["Avatar: The Last Airbender", "Avatar: The Last Airbender Main Title", { dz: 0, it: 6784503685 }],
   ["Power Rangers", "Go Go Power Rangers", { dz: 0, it: 1444118093 }], // Ron Wasserman's original
   ["iCarly", "Leave It All to Me", { dz: 0, it: 269886466 }],
-  ["Victorious", "Make It Shine", { dz: 0, it: 452203430 }],
+  ["Victorious", "Make It Shine", { dz: 7282591, it: 495924693 }],
   ["Drake & Josh", "Found a Way", { dz: 914388672, it: 0 }],
   ["Big Time Rush", "Big Time Rush", { dz: 0, it: 395957106 }],
   ["Game of Thrones", "Main Title Game of Thrones", { dz: 117729426, it: 0 }],

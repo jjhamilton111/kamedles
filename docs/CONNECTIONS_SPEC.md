@@ -1,8 +1,9 @@
 # Connections group bank spec
 
 The Connections tab is NYT-Connections-style: 16 tiles, find the four groups of four. Puzzles are
-generated from a bank of **groups** per show: each day the game picks 4 groups from one show's bank
-and 4 members of each, making sure every tile belongs to exactly one of the chosen groups.
+generated from a bank of **groups** per show: each day gets 4 groups from one show's bank and 4 members
+of each. A tile may fit two of the four (a red herring), but only one way of sorting all 16 works. If four
+tiles make a real group that isn't one of the four, the player is told so and loses nothing.
 
 That guarantee only holds if every group is a **closed set**, so the rules below matter more than
 cleverness.
@@ -50,8 +51,8 @@ Banks moved into `tools/connections/paused/` are kept but left out of the build.
    3 = dedicated fans, 4 = the trick group (wordplay on names, a sneaky shared trait, trivia).
    Aim for a spread: roughly a third level 1, a third level 2, the rest 3–4.
 7. **Overlap is good.** A character can sit in several groups (Zoro: Straw Hats *and* Swordsmen).
-   The generator never puts an overlapping character on the board for two chosen groups, so overlaps
-   just make the other tiles more confusing — which is the fun of the game.
+   Overlaps are what red herrings are made of, so a bank with plenty of them gives better boards. Very
+   broad groups (half the cast) do the opposite: they turn up inside almost every board by accident.
 8. **Titles** are short and plain ("Akatsuki members", "Hokages", "Waterbenders", "Names that are
    also foods"). Level-4 titles may be playful.
 9. **Enough groups.** At least 10 groups per show (15–25 for big casts) so daily puzzles stay fresh

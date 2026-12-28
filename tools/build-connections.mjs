@@ -3,14 +3,18 @@
 // (rules: docs/CONNECTIONS_SPEC.md) plus a Music set generated from data/songs.js.
 //   node tools/build-connections.mjs            validate + write data/connections.js
 //   node tools/build-connections.mjs --check    validate only
-// Every set is test-driven through the same puzzle generator the site uses (js/connections.js).
+// The next year of daily boards is picked here, with the generator the site uses (js/connections.js), so every
+// board is checked before anyone sees it. Re-run at least once a year: past the end, boards are made on the spot.
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import os from "node:os";
+import { Worker } from "node:worker_threads";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
 const CHECK = process.argv.includes("--check");
 const load = (file, ctx = { window: {} }) => { vm.runInNewContext(fs.readFileSync(path.join(root, file), "utf8"), ctx); return ctx.window; };
+const load2 = file => { const ctx = { window: {} }; if (fs.existsSync(path.join(root, file))) load(file, ctx); return ctx; };
 
 // The generator lives in js/connections.js; without the site's helpers it only exports KConnGen.
 const gen = load("js/connections.js").KConnGen;
@@ -20,7 +24,7 @@ const { norm } = gen;
 const dir = path.join(root, "tools/connections");
 const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith(".json")).sort() : [];
 const series = {};
-for (const f of fs.readdirSync(path.join(root, "data")).filter(f => f.endsWith(".js") && !/^(index|images|episodes|songs|song-sources|connections|openings|bodies)\.js$/.test(f))) {
+for (const f of fs.readdirSync(path.join(root, "data")).filter(f => f.endsWith(".js") && !/^(index|images|episodes|songs|song-sources|connections|openings|bodies|hits|albums)\.js$/.test(f))) {
   Object.assign(series, load(`data/${f}`).DLE.series);
 }
 const sets = {};
@@ -82,43 +86,54 @@ for (const f of files) {
 
 /* ---------- music set from the shared playlists ---------- */
 {
-  const { songs } = load("data/songs.js").DLE;
-  const clean = t => String(t).replace(/\s*[([](feat|ft|with|from|prod)\.?[^)\]]*[)\]]/gi, "").replace(/\s+-\s+(from|feat|remaster).*$/i, "").trim();
-  const tiles = songs.list.map(s => ({ ...s, tile: clean(s.t), artists: String(s.a).split(/,\s*/) })).filter(s => s.tile.length <= 24);
-  const groups = [];
-  const byArtist = new Map();
-  for (const s of tiles) for (const a of s.artists) { if (!byArtist.has(a)) byArtist.set(a, []); byArtist.get(a).push(s); }
-  for (const [a, list] of byArtist) {
-    const members = [...new Set(list.map(s => s.tile))];
-    if (members.length >= 4) groups.push({ title: `${a} songs`, level: members.length >= 20 ? 1 : members.length >= 9 ? 2 : 3, members });
+  const { songs, hits } = load("data/songs.js", load2("data/hits.js")).DLE;
+  const clean = t => String(t).replace(/\s*[([](feat|ft|with|from|prod)\.?[^)\]]*[)\]]/gi, "").replace(/\s+-\s+.*$/, "").trim();
+  const lead = a => norm(String(a).split(/,| feat/i)[0]);
+  // Two songs with one name ("Stay", "OMG") can't be told apart on a tile, so neither is used.
+  const byTile = new Map();
+  for (const s of songs.list) { const k = norm(clean(s.t)); if (!k || clean(s.t).length > 24) continue; if (!byTile.has(k)) byTile.set(k, []); byTile.get(k).push(s); }
+  // Spotify dates reissues by the reissue. A song can't be newer than the first year it charted.
+  const charted = new Map(((hits && hits.list) || []).map(r => [norm(clean(r[0])) + "|" + lead(r[1]), Math.min(...r[2].map(y => y[0]))]));
+  const tiles = [];
+  for (const [k, list] of byTile) {
+    if (new Set(list.map(s => lead(s.a))).size > 1) continue;
+    const y = Math.min(...list.map(s => +s.y || 9999)), first = charted.get(k + "|" + lead(list[0].a));
+    if (y === 9999 || (first && y > first)) continue;
+    tiles.push({ tile: clean(list[0].t), y, artists: [...new Set(list.flatMap(s => String(s.a).split(/,\s*/)))], people: Math.max(...list.map(s => s.p.length)) });
   }
-  const byYear = new Map();
-  for (const s of tiles) if (s.y) { if (!byYear.has(s.y)) byYear.set(s.y, []); byYear.get(s.y).push(s.tile); }
-  for (const [y, list] of byYear) if (list.length >= 4) groups.push({ title: `Released in ${y}`, level: 4, members: [...new Set(list)] });
-  const genre = (label, test, level) => { const members = [...new Set(tiles.filter(s => (s.g || []).some(test)).map(s => s.tile))]; if (members.length >= 4) groups.push({ title: label, level, members }); };
-  genre("K-pop songs", g => /k-pop/.test(g), 2);
-  genre("Anime songs", g => /anime/.test(g), 2);
-  genre("Country songs", g => /country/.test(g), 3);
-  genre("Emo / pop punk", g => /emo|pop punk/.test(g), 3);
-  const shared = [...new Set(tiles.filter(s => s.p.length >= 6).map(s => s.tile))];
-  if (shared.length >= 4) groups.push({ title: "Saved by 6+ of you", level: 3, members: shared });
+  const groups = [], add = (title, level, test) => { const members = tiles.filter(test).map(s => s.tile); if (members.length >= 5) groups.push({ title, level, members }); };
+  const artists = new Map();
+  for (const s of tiles) for (const a of s.artists) artists.set(a, (artists.get(a) || 0) + 1);
+  for (const [a, n] of artists) if (n >= 5) add(a + " songs", n >= 20 ? 1 : n >= 9 ? 2 : 3, s => s.artists.includes(a));
+  for (const y of [...new Set(tiles.map(s => s.y))].sort()) add("Released in " + y, 4, s => s.y === y);
+  add("Saved by 6+ of you", 3, s => s.people >= 6);
+  // Words in the title: anything listed counts, wherever it is in the title.
+  const word = (title, level, words) => { const re = new RegExp("\\b(" + words + ")\\b"); add(title, level, s => re.test(norm(s.tile))); };
+  word("A colour in the title", 3, "black|white|red|blue|green|yellow|pink|purple|gold|golden|silver|gr[ae]y|orange|brown|crimson|scarlet|violet|lavender");
+  word("A number in the title", 3, "\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|hundred|thousand|million|billion|zero");
+  word("'Love' in the title", 2, "love|loves|loved|lover|lovers|loving|lovely");
+  word("Night or day in the title", 3, "night|nights|tonight|midnight|morning|day|days|today|sunday|monday|tuesday|wednesday|thursday|friday|saturday|afternoon|evening|daylight|sunrise|sunset|dawn|dusk|holiday|birthday|yesterday|everyday");
+  word("Sky, space or weather in the title", 4, "sun|sunny|sunshine|sunflower|sunrise|sunset|moon|moonlight|star|stars|starboy|starlight|sky|skies|skyfall|rain|raining|rainy|snow|storm|thunder|lightning|cloud|clouds|cloudy|wind|windy|weather|rainbow|hurricane|space|mars|jupiter|venus|saturn|galaxy|comet|meteor|eclipse|solar|lunar");
+  word("A body part in the title", 4, "heart|hearts|eye|eyes|hand|hands|face|head|heads|lip|lips|hip|hips|feet|foot|bone|bones|blood|skin|hair|mouth|tongue|teeth|tooth|finger|fingers|shoulder|shoulders|arms|legs|body|brain|ass|booty|nose|ear|ears|neck|knee|knees|chest|throat|toes|heartless|heartbeat|heartbreak|bodies|belly|butt");
+  word("'Back' in the title", 3, "back");
+  const at = t => groups.findIndex(g => g.title.startsWith(t)), body = at("A body part"), back = at("'Back'");
+  if (body >= 0 && back >= 0) { groups[body].no = [back]; groups[back].no = [body]; } // "Baby Got Back" is both
   sets.music = { label: "Music", groups };
-  console.log(`music:\n  ${groups.length} groups from ${tiles.length} songs`);
+  console.log("music:\n  " + groups.length + " groups from " + tiles.length + " songs");
 }
 
-/* ---------- can the generator fill a daily puzzle for months? ---------- */
-for (const [slug, set] of Object.entries(sets)) {
-  let fails = 0; const seen = new Set();
-  const apart = new Set(set.groups.flatMap((g, i) => (g.no || []).map(j => `${g.title}|${set.groups[j].title}`)));
-  for (let day = 0; day < 300; day++) {
-    const p = gen.makePuzzle(set, gen.seedFor(slug, day));
-    if (!p) { fails++; continue; }
-    seen.add(p.groups.map(g => g.title).sort().join("|"));
-    for (const a of p.groups) for (const b of p.groups) if (apart.has(`${a.title}|${b.title}`)) err(slug, `day ${day} put "${a.title}" and "${b.title}" together`);
+/* ---------- a year of daily boards ---------- */
+const FROM = Math.round((Date.now() - new Date("2026-09-22T00:00:00")) / 86400000) - 1, DAYS = 400;
+let planned = 0;
+await Promise.all(Array.from({ length: Math.max(2, Math.min(8, os.cpus().length >> 1)) }, async (_, k, queue = Object.entries(sets)) => {
+  while (planned < queue.length) {
+    const [slug, set] = queue[planned++];
+    const r = await new Promise((ok, no) => { const w = new Worker(new URL("./lib/plan-boards.mjs", import.meta.url), { workerData: { slug, set, FROM, DAYS, file: path.join(root, "js/connections.js") } }); w.on("message", ok); w.on("error", no); });
+    Object.assign(set, { from: FROM, days: r.days });
+    if (r.log) console.log(r.log);
+    for (const e of r.errors) err(slug, e);
   }
-  const line = `${slug}: ${300 - fails}/300 days filled, ${seen.size} different group combinations`;
-  if (fails) err(slug, line); else if (seen.size < 60) warn(slug, `${line} (want 60+)`); else console.log(line);
-}
+}));
 
 if (errors) { console.log(`\n${errors} error(s) — nothing written.`); process.exit(1); }
 if (!CHECK) {
