@@ -58,10 +58,10 @@ if (D.hits) {
   const by = byKey(HITS), pool = inYears("hitYears", HITS);
   add("hits", "Hits", {
     accent: "#ffb52e", title: "Name that hit", share: "Hits",
-    sub: () => `${HITS.length.toLocaleString()} songs: Billboard's top 100 of every year from ${D.hits.from} to ${D.hits.to}. Six tries; the clip gets longer every time.`,
+    sub: () => `${HITS.length.toLocaleString()} songs from Billboard's top 100 of every year from ${D.hits.from} to ${D.hits.to}, minus country artists. Six tries; the clip gets longer every time.`,
     texts: { next: "Next song", nextIn: "Next hit in", dropped: "A new daily hit just dropped", stats: "Hits stats" },
     pool, daily: dailyFrom(HITS, "hits"), saved: rec => by(rec.answer), items: () => HITS, fromStep: st => by(st.id),
-    search: { placeholder: "Type a song or artist…", render: suggestion, empty: "Not on any of the year-end charts." },
+    search: { placeholder: "Type a song or artist…", render: suggestion, empty: "Not in the pool: it has to be on a year-end chart, and country artists are out." },
     close: (a, b) => a.lead === b.lead ? "right artist" : "", label: songLabel,
     hints: [{ after: 3, label: "Year it charted", value: s => s.years.map(y => y[0]).join(", ") }],
     answer: (a, info) => ({ art: info && info.art, body: [h("div", { class: "answer-name" }, a.t), h("div", { class: "answer-hint" }, a.a), h("div", { class: "answer-hint" }, ranks(a, "song")),
@@ -145,7 +145,7 @@ function openHelp() {
     h("h3", null, "Playlists"),
     h("p", null, `Press play and name the song. The first clip is one second; every wrong guess or skip unlocks more (1, 2, 4, 7, 11, then 16 seconds). The pool is every song in at least two people's exported Spotify playlists (${PEOPLE.join(", ")}), and the answer card shows whose.`),
     D.hits && h("h3", null, "Hits"),
-    D.hits && h("p", null, `The same game with songs everyone's heard: Billboard's year-end Hot 100 for every year from ${D.hits.from} to ${D.hits.to}. After three misses you see the year it charted.`),
+    D.hits && h("p", null, `The same game with songs everyone's heard: Billboard's year-end Hot 100 for every year from ${D.hits.from} to ${D.hits.to}, minus country artists. After three misses you see the year it charted.`),
     D.albums && h("h3", null, "Album covers"),
     D.albums && h("p", null, "Name the album from its cover, which starts as a few coloured blocks and sharpens with every miss."),
     h("p", null, "Unlimited lets you pick whose songs or which years you get, and the party scoreboard keeps points when you're playing together on stream. Clips are 30-second previews from Deezer and Apple Music."));

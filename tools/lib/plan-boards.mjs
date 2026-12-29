@@ -23,7 +23,9 @@ const REST = [0, 8, 5, 3, 2, 1.2, 0.8]; // how tired a group is this many days a
     const even = day * 4 / n, tired = uses.map((u, i) => Math.max(0, ...recent.map((b, k) => b.includes(i) ? REST[k + 1] : 0)) + (u - even) * 0.7);
     const tiredName = m => { const ago = day - (names.get(norm(m)) ?? -99); return ago < REST.length ? REST[ago] : 0; };
     let best = null;
-    for (const c of combos.map(c => ({ c, v: c.worth - c.ids.reduce((s, i) => s + tired[i], 0) + rng() * 2 })).sort((x, y) => y.v - x.v).slice(0, 10)) for (let k = 0; k < 10; k++) {
+    const ranked = combos.map(c => ({ c, v: c.worth - c.ids.reduce((s, i) => s + tired[i], 0) + rng() * 2 })).sort((x, y) => y.v - x.v);
+    // the ten best combinations, or further down the list when none of those can be dealt
+    for (let j = 0; j < ranked.length && (j < 10 || !best); j++) for (let k = 0, c = ranked[j]; k < 10; k++) {
       const seed = Math.floor(rng() * 9999), b = gen.deal(set, c.c.ids, seed); if (!b) continue;
       const v = gen.worth(b) + c.v - c.c.worth - b.tiles.reduce((s, m) => s + tiredName(m), 0) * 0.08;
       if (!best || v > best.v) best = { v, b, ids: c.c.ids, seed };

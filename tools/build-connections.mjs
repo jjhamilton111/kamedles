@@ -86,14 +86,14 @@ for (const f of files) {
 
 /* ---------- music set from the shared playlists ---------- */
 {
-  const { songs, hits } = load("data/songs.js", load2("data/hits.js")).DLE;
+  const { songs } = load("data/songs.js").DLE;
   const clean = t => String(t).replace(/\s*[([](feat|ft|with|from|prod)\.?[^)\]]*[)\]]/gi, "").replace(/\s+-\s+.*$/, "").trim();
   const lead = a => norm(String(a).split(/,| feat/i)[0]);
   // Two songs with one name ("Stay", "OMG") can't be told apart on a tile, so neither is used.
   const byTile = new Map();
   for (const s of songs.list) { const k = norm(clean(s.t)); if (!k || clean(s.t).length > 24) continue; if (!byTile.has(k)) byTile.set(k, []); byTile.get(k).push(s); }
   // Spotify dates reissues by the reissue. A song can't be newer than the first year it charted.
-  const charted = new Map(((hits && hits.list) || []).map(r => [norm(clean(r[0])) + "|" + lead(r[1]), Math.min(...r[2].map(y => y[0]))]));
+  const charted = new Map(JSON.parse(fs.readFileSync(path.join(root, "tools/charts/hot100.json"), "utf8")).sort((a, b) => b[0] - a[0]).map(([y, , t, a]) => [norm(clean(t)) + "|" + lead(a), y]));
   const tiles = [];
   for (const [k, list] of byTile) {
     if (new Set(list.map(s => lead(s.a))).size > 1) continue;

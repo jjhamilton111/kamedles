@@ -7,7 +7,7 @@ Daily guessing games for the group, in five tabs:
 - **Openings** — name the show from its opening theme, Heardle-style: the most popular anime on AniList plus everything one of you rated there, and the western shows' theme songs. Only real numbered openings (checked against Anime News Network) and only the original recordings.
 - **Songs** — three games, six tries each:
   - *Playlists*: name the song from a 1-second clip that grows to 16 seconds. The pool is every song that shows up in at least two people's exported playlists.
-  - *Hits*: the same, with Billboard's year-end Hot 100 for every year since 2005.
+  - *Hits*: the same, with Billboard's year-end Hot 100 for every year since 2005, minus artists who are only country.
   - *Album covers*: name the album from a pixelated cover that sharpens with every miss. The pool is the top 50 albums of every year since 2005; the daily sticks to each year's top 25.
 - **Connections** — NYT-style: sort 16 names into four hidden groups, with red herrings. One daily puzzle per show, plus one built from your playlists.
 
@@ -56,7 +56,7 @@ Labels pull previews and re-release songs under new ids, so clips die over time.
 Billboard's year-end charts come out in early December:
 
 1. `node tools/fetch-charts.mjs 2027` adds the year to `tools/charts/`.
-2. `node tools/build-hits.mjs` and `node tools/build-albums.mjs` look up the new entries. Read `sources/hits-review.txt` and `sources/albums-review.txt`; pin or drop a wrong match in `tools/charts/*-fixes.json`.
+2. `node tools/build-hits.mjs` and `node tools/build-albums.mjs` look up the new entries. Read `sources/hits-review.txt` and `sources/albums-review.txt`; pin or drop a wrong match in `tools/charts/*-fixes.json`. Artists who are only country stay out of Hits (crossover acts stay in): add any new artist to `tools/charts/hits-leave-out.json` and run the build again.
 3. `node tools/build-connections.mjs`, then `node tools/build.js`.
 
 ## Editing character casts
